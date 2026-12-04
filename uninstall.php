@@ -13,38 +13,66 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
 
-$iee_options    = get_option( 'xtei_eventbrite_options' );
-$delete_ieedata = isset( $iee_options['delete_ieedata'] ) ? $iee_options['delete_ieedata'] : 'no';
-if ( $delete_ieedata == 'yes' ) {
+$iee_options     = (array) get_option( 'xtei_eventbrite_options', array() );
+$delete_settings = ( ( isset( $iee_options['delete_settings_on_uninstall'] ) && 'yes' === $iee_options['delete_settings_on_uninstall'] ) || ( isset( $iee_options['delete_ieedata'] ) && 'yes' === $iee_options['delete_ieedata'] ) );
+$delete_events   = ( isset( $iee_options['delete_events_on_uninstall'] ) && 'yes' === $iee_options['delete_events_on_uninstall'] );
 
-	// Remove options
+if ( $delete_settings ) {
+	// Remove plugin options and transients.
 	delete_option( 'xtei_eventbrite_options' );
+	delete_option( 'xtei_ap_eventbrite_options' );
+	delete_option( 'iee_google_maps_api_key' );
+	delete_option( 'iee_cron_args_migrated_v2' );
+	delete_option( 'iee_plugin_activated' );
+	delete_option( 'xtei_auto_import_options' );
 
-	// Remove schduled Imports
-	$scheduled_import_args = array(
-		'post_type'      => 'iee_scheduled_import',
-		'posts_per_page' => -1,
+	wp_clear_scheduled_hook( 'iee_delete_past_events_cron' );
+
+	// Remove scheduled imports.
+	$scheduled_imports = get_posts(
+		array(
+			'post_type'      => 'iee_scheduled_import',
+			'post_status'    => 'any',
+			'posts_per_page' => -1,
+			'fields'         => 'ids',
+		)
 	);
-	$scheduled_imports     = get_posts( $scheduled_import_args );
 	if ( ! empty( $scheduled_imports ) ) {
-		foreach ( $scheduled_imports as $import ) {
-			if ( $import->ID != '' ) {
-				wp_delete_post( $import->ID, true );
-			}
+		foreach ( $scheduled_imports as $import_id ) {
+			wp_clear_scheduled_hook( 'iee_run_scheduled_import', array( (int) $import_id ) );
+			wp_delete_post( $import_id, true );
 		}
 	}
 
-	// Remove Import history
-	$import_history_args = array(
-		'post_type'      => 'iee_import_history',
-		'posts_per_page' => -1,
+	// Remove import history.
+	$import_histories = get_posts(
+		array(
+			'post_type'      => 'iee_import_history',
+			'post_status'    => 'any',
+			'posts_per_page' => -1,
+			'fields'         => 'ids',
+		)
 	);
-	$import_histories    = get_posts( $import_history_args );
 	if ( ! empty( $import_histories ) ) {
-		foreach ( $import_histories as $import_history ) {
-			if ( $import_history->ID != '' ) {
-				wp_delete_post( $import_history->ID, true );
-			}
+		foreach ( $import_histories as $history_id ) {
+			wp_delete_post( $history_id, true );
+		}
+	}
+}
+
+if ( $delete_events ) {
+	// Remove ONLY eventbrite_events CPT posts (never third-party calendar CPTs).
+	$iee_events_ids = get_posts(
+		array(
+			'post_type'      => 'eventbrite_events',
+			'post_status'    => 'any',
+			'posts_per_page' => -1,
+			'fields'         => 'ids',
+		)
+	);
+	if ( ! empty( $iee_events_ids ) ) {
+		foreach ( $iee_events_ids as $event_id ) {
+			wp_delete_post( $event_id, true );
 		}
 	}
 }

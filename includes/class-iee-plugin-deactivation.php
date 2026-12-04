@@ -57,17 +57,21 @@ if ( ! class_exists( 'IEE_Plugin_Deactivation' ) ) {
 
         function generate_ticket(){
             $url = $this->api_url.'generateTicket';
+            if ( ! wp_http_validate_url( $url ) ) {
+                return false;
+            }
             $user = wp_get_current_user();
             $headers = array( 'Content-Type' => 'application/json' );
             $args = array(
                 'method' =>'POST',
-                'body'    => json_encode(array('customer_email' => $user->user_email )),
+                'body'    => wp_json_encode(array('customer_email' => $user->user_email )),
                 'blocking' => true,
                 'headers' => $headers,
+                'timeout' => 15,
             );
 
-		    $response = wp_remote_post( $url, $args );
-            if ( is_wp_error( $response ) ) {
+		    $response = wp_safe_remote_post( $url, $args );
+            if ( is_wp_error( $response ) || 200 !== wp_remote_retrieve_response_code( $response ) ) {
                 return false;
             }
 
@@ -75,26 +79,35 @@ if ( ! class_exists( 'IEE_Plugin_Deactivation' ) ) {
         }
 
         function submit_plugin_deactivation_feedback(){
-            if ( isset( $_REQUEST['nonce'] ) && !wp_verify_nonce( sanitize_text_field( wp_unslash ( $_REQUEST['nonce'] ) ), $this->prefix.'plugin_deactivation_feedback' ) ) {
-                exit("nonce verification failed");
+            if ( ! current_user_can( 'manage_options' ) ) {
+                wp_send_json_error( array( 'message' => 'Unauthorized' ), 403 );
             }
+            check_ajax_referer( $this->prefix . 'plugin_deactivation_feedback', 'nonce' );
 
             $url = $this->api_url.'feedback';
+            if ( ! wp_http_validate_url( $url ) ) {
+                wp_send_json_error( array( 'message' => 'Invalid endpoint' ), 400 );
+            }
             $credentials = $this->generate_ticket();
             if(!$credentials){
-                die();
+                wp_die();
 			}
 
 			$credentials = json_decode($credentials);
+            if ( ! is_object( $credentials ) || empty( $credentials->timestamp ) || empty( $credentials->client_id ) || empty( $credentials->client_secret ) ) {
+                wp_die();
+            }
             $user = wp_get_current_user();
-            $timestamp = $credentials->timestamp;
-            $client_id = $credentials->client_id;
-            $client_secret = $credentials->client_secret;
+            $timestamp = sanitize_text_field( (string) $credentials->timestamp );
+            $client_id = sanitize_text_field( (string) $credentials->client_id );
+            $client_secret = (string) $credentials->client_secret;
             $customer_email = $user->user_email;
-            $customer_name = $user->user_firstname. ' '.$user->user_lastname;
-            $deactivation_reason = isset( $_REQUEST['reason'] ) ? sanitize_text_field( wp_unslash ( $_REQUEST['reason'] ) ): '';
-            $deactivation_reason_message = $this->get_deactivation_reasons()[$deactivation_reason];
-            $customer_query = isset( $_REQUEST['customerQuery'] ) ? sanitize_text_field( wp_unslash ( $_REQUEST['customerQuery'] ) ): '';
+            $customer_name = trim( $user->user_firstname . ' ' . $user->user_lastname );
+            $reasons = $this->get_deactivation_reasons();
+            $deactivation_reason = isset( $_POST['reason'] ) ? sanitize_text_field( wp_unslash( $_POST['reason'] ) ) : '';
+            $deactivation_reason_message = isset( $reasons[ $deactivation_reason ] ) ? $reasons[ $deactivation_reason ] : '';
+            $customer_query = isset( $_POST['customerQuery'] ) ? sanitize_textarea_field( wp_unslash( $_POST['customerQuery'] ) ) : '';
+            $customer_query = function_exists( 'mb_substr' ) ? mb_substr( $customer_query, 0, 2000 ) : substr( $customer_query, 0, 2000 );
 
             $data = array(
                 "type" => "plugin_deactivation",
@@ -104,7 +117,6 @@ if ( ! class_exists( 'IEE_Plugin_Deactivation' ) ) {
                 "plugin" => $this->slug,
                 "plugin_name" => 'Import Eventbrite Events',
                 "plugin_version" => $this->plugin_version,
-                "plugin_version" => $this->plugin_version,
                 "deactivation_reason" => $deactivation_reason,
                 "deactivation_reason_message" => $deactivation_reason_message,
                 "query" => $customer_query
@@ -113,7 +125,7 @@ if ( ! class_exists( 'IEE_Plugin_Deactivation' ) ) {
             $plain_string = $customer_email .  $timestamp . $client_secret;
             $sha512_hash  = hash("sha512", $plain_string);
 
-            $body = json_encode($data);
+            $body = wp_json_encode($data);
             $headers = array( 'Content-Type' => 'application/json');
             $headers['Client-Id'] = $client_id;
             $headers['Timestamp'] = $timestamp;
@@ -122,16 +134,15 @@ if ( ! class_exists( 'IEE_Plugin_Deactivation' ) ) {
                 'method' =>'POST',
                 'body' => $body,
                 'blocking' => true,
-                'headers' => $headers
+                'headers' => $headers,
+                'timeout' => 15,
             );
-			$response = wp_remote_post( $url, $args );
+			$response = wp_safe_remote_post( $url, $args );
             if ( is_wp_error( $response ) ) {
-                $error_message = $response->get_error_message();
-                echo esc_attr( "Something went wrong: $error_message" );
-                exit();
+                wp_send_json_error( array( 'message' => esc_html__( 'Something went wrong while submitting feedback.', 'import-eventbrite-events' ) ) );
             }
 
-            die(true);
+            wp_die( '1' );
         }
 
         public function deactivation_feedback_form() {
@@ -176,9 +187,10 @@ if ( ! class_exists( 'IEE_Plugin_Deactivation' ) ) {
                                         jQuery.ajax({
                                             type : "post",
                                             dataType : "json",
-                                            url : "<?php echo esc_url( admin_url('admin-ajax.php?action='.$this->prefix.'plugin_deactivation_feedback&nonce='.wp_create_nonce($this->prefix.'plugin_deactivation_feedback') ) ); ?>",
+                                            url : "<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>",
                                             data : {
                                                 action: "<?php echo esc_attr( $this->prefix ); ?>plugin_deactivation_feedback",
+                                                nonce: "<?php echo esc_attr( wp_create_nonce( $this->prefix . 'plugin_deactivation_feedback' ) ); ?>",
                                                 reason: dataReason,
                                                 customerQuery: dataQuery
                                             },

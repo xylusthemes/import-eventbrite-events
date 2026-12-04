@@ -72,6 +72,7 @@ function iee_run_live_sold_out_check($context) {
             dataType: 'json',
             data: {
                 action: 'iee_check_live_sold_out',
+                nonce: iee_ajax.nonce,
                 event_ids: event_ids
             },
             success: function(response){

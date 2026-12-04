@@ -164,8 +164,8 @@ class Import_Eventbrite_Events_List_Table extends WP_List_Table {
 			'import_id'  => $item['ID'],
 		);
 
-		if ( isset( $_REQUEST['paged'] ) ) {
-			$xtmi_run_import_args['paged'] = intval( $_REQUEST['paged'] );
+		if ( isset( $_REQUEST['paged'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$xtmi_run_import_args['paged'] = absint( $_REQUEST['paged'] ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		}
 
 		$current_import = '';

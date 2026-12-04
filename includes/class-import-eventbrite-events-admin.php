@@ -367,16 +367,30 @@ class Import_Eventbrite_Events_Admin {
 	 * @return void
 	 */
 	public function enqueue_admin_scripts( $hook ) {
+		global $pagenow, $post_type;
 
-		$js_dir = IEE_PLUGIN_URL . 'assets/js/';
-		wp_register_script( 'import-eventbrite-events', $js_dir . 'import-eventbrite-events-admin.js', array( 'jquery', 'jquery-ui-core', 'jquery-ui-datepicker', 'wp-color-picker' ), IEE_VERSION ); // phpcs:ignore WordPress.WP.EnqueuedResourceParameters.NotInFooter
-		wp_enqueue_script( 'import-eventbrite-events' );
-
-		if( isset( $_GET['tab'] ) && $_GET['tab'] == 'iee_setup_wizard' ){ // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			wp_register_script( 'import-eventbrite-events-wizard-js', $js_dir . 'import-eventbrite-events-wizard.js',  array( 'jquery', 'jquery-ui-core' ), IEE_VERSION, false );
-			wp_enqueue_script( 'import-eventbrite-events-wizard-js' );
+		$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$is_plugin_screen = ( 'eventbrite_event' === $page );
+		$is_event_editor  = ( in_array( $pagenow, array( 'post.php', 'post-new.php' ), true ) && 'eventbrite_events' === $post_type );
+		if ( ! $is_plugin_screen && ! $is_event_editor && 'widgets.php' !== $pagenow ) {
+			return;
 		}
 
+		$js_dir = IEE_PLUGIN_URL . 'assets/js/';
+		wp_register_script( 'import-eventbrite-events', $js_dir . 'import-eventbrite-events-admin.js', array( 'jquery', 'jquery-ui-core', 'jquery-ui-datepicker', 'wp-color-picker' ), IEE_VERSION, false );
+		wp_localize_script(
+			'import-eventbrite-events',
+			'iee_admin_ajax',
+			array(
+				'nonce' => wp_create_nonce( 'iee_admin_ajax_nonce' ),
+			)
+		);
+		wp_enqueue_script( 'import-eventbrite-events' );
+
+		if ( isset( $_GET['tab'] ) && 'iee_setup_wizard' === $_GET['tab'] ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			wp_register_script( 'import-eventbrite-events-wizard-js', $js_dir . 'import-eventbrite-events-wizard.js', array( 'jquery', 'jquery-ui-core' ), IEE_VERSION, false );
+			wp_enqueue_script( 'import-eventbrite-events-wizard-js' );
+		}
 	}
 
 	/**
@@ -716,6 +730,9 @@ class Import_Eventbrite_Events_Admin {
 	 * @return void
 	 */
 	public function maybe_proceed_database_upgrade() {
+		if ( ! is_admin() || wp_doing_ajax() || ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
 		if ( isset( $_GET['iee_upgrade_action'] ) && 'database' === sanitize_text_field( wp_unslash( $_GET['iee_upgrade_action'] ) ) && isset( $_GET['_wpnonce'] ) && wp_verify_nonce( sanitize_key( $_GET['_wpnonce'] ), 'iee_upgrade_action_nonce' ) ) {  // input var okey.
 
 			$auto_import_options = get_option( 'xtei_auto_import_options', array() );
@@ -940,6 +957,9 @@ class Import_Eventbrite_Events_Admin {
 	 * re-create if the past event cron is delete
 	 */
 	public function iee_check_delete_pst_event_cron_status(){
+		if ( ! is_admin() || wp_doing_ajax() || ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
 		
 		$iee_options        = get_option( IEE_OPTIONS );
 		$move_peit_ieevents = isset( $iee_options['move_peit'] ) ? $iee_options['move_peit'] : 'no';
@@ -957,16 +977,19 @@ class Import_Eventbrite_Events_Admin {
 
 
 	function iee_handle_schedule_toggle_action() {
-		if ( isset( $_GET['action'], $_GET['schedule_id'], $_GET['new_status'] ) && esc_attr( sanitize_text_field( wp_unslash( $_GET['action'] ) ) ) === 'iee_toggle_status' ) {
+		if ( ! is_admin() || wp_doing_ajax() ) {
+			return;
+		}
+		if ( isset( $_GET['action'], $_GET['schedule_id'], $_GET['new_status'] ) && sanitize_key( wp_unslash( $_GET['action'] ) ) === 'iee_toggle_status' ) {
 			$schedule_id = absint( $_GET['schedule_id'] );
-			$new_status  = esc_attr( sanitize_text_field( wp_unslash( $_GET['new_status'] ) ) );
+			$new_status  = sanitize_key( wp_unslash( $_GET['new_status'] ) );
 
-			if ( ! current_user_can( 'edit_post', $schedule_id ) ) {
-				wp_die( 'Permission denied' );
+			if ( $schedule_id <= 0 || 'iee_scheduled_import' !== get_post_type( $schedule_id ) || ! current_user_can( 'edit_post', $schedule_id ) ) {
+				wp_die( esc_html__( 'Permission denied', 'import-eventbrite-events' ), '', array( 'response' => 403 ) );
 			}
 
-			if ( ! isset( $_GET['_wpnonce'] ) || ! wp_verify_nonce( esc_attr( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ) ), 'iee_toggle_schedule_' . $schedule_id ) ) {
-				wp_die( 'Security check failed' );
+			if ( ! isset( $_GET['_wpnonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), 'iee_toggle_schedule_' . $schedule_id ) ) {
+				wp_die( esc_html__( 'Security check failed', 'import-eventbrite-events' ), '', array( 'response' => 403 ) );
 			}
 
 			update_post_meta( $schedule_id, '_iee_schedule_status', $new_status );

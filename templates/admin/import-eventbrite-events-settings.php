@@ -78,7 +78,7 @@ $eventbrite_optionsap = isset( $iee_ap_options ) ? $iee_ap_options : array();
 											<span class="iee-title-text" ><?php esc_attr_e( 'Eventbrite Private token', 'import-eventbrite-events' ); ?></span> 
 										</div>
 										<div class="iee-inner-section-2">
-											<input class="eventbrite_oauth_token iee_input_w25" name="eventbrite[eventbrite_oauth_token]" type="text" value="<?php if ( isset( $eventbrite_options['eventbrite_oauth_token'] ) ) { echo esc_attr( $eventbrite_options['eventbrite_oauth_token'] ); } ?>" />
+											<input class="eventbrite_oauth_token iee_input_w25" name="eventbrite[eventbrite_oauth_token]" type="password" autocomplete="off" value="<?php if ( isset( $eventbrite_options['eventbrite_oauth_token'] ) ) { echo esc_attr( $eventbrite_options['eventbrite_oauth_token'] ); } ?>" />
 											<span >
 												<?php echo wp_kses_post( 'Insert your eventbrite.com Private token you can get it from <a href="http://www.eventbrite.com/myaccount/apps/" target="_blank">here</a>.', 'import-eventbrite-events' ); ?>
 											</span>
@@ -445,15 +445,30 @@ $eventbrite_optionsap = isset( $iee_ap_options ) ? $iee_ap_options : array();
 
 									<div class="iee-inner-main-section"  >
 										<div class="iee-inner-section-1" >
-											<span class="iee-title-text" ><?php esc_attr_e( 'Delete Import Eventbrite Events data on Uninstall', 'import-eventbrite-events' ); ?></span>
+											<span class="iee-title-text" ><?php esc_html_e( 'Delete Settings on Uninstall', 'import-eventbrite-events' ); ?></span>
 										</div>
 										<div class="iee-inner-section-2">
 											<?php
-											$delete_ieedata = isset( $eventbrite_options['delete_ieedata'] ) ? $eventbrite_options['delete_ieedata'] : 'no';
+											$delete_settings = isset( $eventbrite_options['delete_settings_on_uninstall'] ) ? $eventbrite_options['delete_settings_on_uninstall'] : ( isset( $eventbrite_options['delete_ieedata'] ) ? $eventbrite_options['delete_ieedata'] : 'no' );
 											?>
-											<input type="checkbox" name="eventbrite[delete_ieedata]" value="yes" <?php if ( $delete_ieedata == 'yes' ) { echo 'checked="checked"'; } ?> />
+											<input type="checkbox" name="eventbrite[delete_settings_on_uninstall]" value="yes" <?php checked( $delete_settings, 'yes' ); ?> />
 											<span class="iee_small">
-												<?php esc_attr_e( 'Delete Import Eventbrite Events data like settings, scheduled imports, import history on Uninstall', 'import-eventbrite-events' ); ?>
+												<?php esc_html_e( 'Delete Import Eventbrite Events settings, scheduled imports, and import history on uninstall.', 'import-eventbrite-events' ); ?>
+											</span>
+										</div>
+									</div>
+
+									<div class="iee-inner-main-section"  >
+										<div class="iee-inner-section-1" >
+											<span class="iee-title-text" ><?php esc_html_e( 'Delete Imported Events on Uninstall', 'import-eventbrite-events' ); ?></span>
+										</div>
+										<div class="iee-inner-section-2">
+											<?php
+											$delete_events = isset( $eventbrite_options['delete_events_on_uninstall'] ) ? $eventbrite_options['delete_events_on_uninstall'] : 'no';
+											?>
+											<input type="checkbox" name="eventbrite[delete_events_on_uninstall]" value="yes" <?php checked( $delete_events, 'yes' ); ?> />
+											<span class="iee_small">
+												<?php esc_html_e( 'Delete imported Eventbrite events (eventbrite_events post type only) on uninstall.', 'import-eventbrite-events' ); ?>
 											</span>
 										</div>
 									</div>
@@ -590,7 +605,7 @@ $eventbrite_optionsap = isset( $iee_ap_options ) ? $iee_ap_options : array();
 											<span class="iee-title-text" ><?php esc_attr_e( 'Google Maps API', 'import-eventbrite-events' ); ?></span>
 										</div>
 										<div class="iee-inner-section-2">
-											<input class="iee_google_maps_api_key" name="iee_google_maps_api_key" Placeholder="Enter Google Maps API Key Here..." type="text" value="<?php echo( ! empty( $iee_google_maps_api_key ) ? esc_attr( $iee_google_maps_api_key ) : '' ); ?>" />
+											<input class="iee_google_maps_api_key" name="iee_google_maps_api_key" placeholder="Enter Google Maps API Key Here..." type="password" autocomplete="off" value="<?php echo( ! empty( $iee_google_maps_api_key ) ? esc_attr( $iee_google_maps_api_key ) : '' ); ?>" />
 											<span class="iee_check_key"><a href="javascript:void(0)" ><?php esc_attr_e( 'Check Google Maps Key', 'import-eventbrite-events' ); ?></a><span class="iee_loader" id="iee_loader"></span></span>
 											<span id="iee_gmap_error_message"></span>
 											<span id="iee_gmap_success_message"></span>
