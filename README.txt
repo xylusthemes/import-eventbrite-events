@@ -3,9 +3,9 @@ Contributors: xylus,dharm1025, Rajat1192
 Donate link: http://xylusthemes.com/
 Tags: eventbrite, events, import, calendar, eventbrite event
 Requires at least: 6.0
-Requires PHP: 7.6
+Requires PHP: 7.4
 Tested up to: 7.2
-Stable tag: 1.8.5
+Stable tag: 1.8.6
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -159,6 +159,12 @@ Here is detail instruction on how to get [Eventbrite Oauth] (http://docs.xylusth
 
 
 == Changelog ==
+
+= 1.8.6 =
+* ADDED: Separate opt-in settings to delete plugin settings and imported Eventbrite events on uninstall.
+* IMPROVEMENTS: Hardened event sanitization, template output escaping, and masked API/token inputs in settings.
+* IMPROVEMENTS: Added per-IP rate limiting, strict attribute allowlisting, and pagination caps on public AJAX pagination.
+* FIXED: Strengthened capability, nonce, and post-type IDOR checks across admin, AJAX, and list-table handlers.
 
 = 1.8.5 =
 * ADDED: Support for multiple comma-separated organizer IDs in Eventbrite feed. ( PRO )
