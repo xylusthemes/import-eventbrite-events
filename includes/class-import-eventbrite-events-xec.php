@@ -550,7 +550,8 @@ class Import_Eventbrite_Events_XEC {
 		$end_dt   = gmdate( 'Y-m-d H:i:s', $end_time );
 		
 		// Check if instance already exists
-		$exists = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM $table_name WHERE event_id = %d AND start_date = %s", $post_id, $start_dt ) );
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$exists = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table_name} WHERE event_id = %d AND start_date = %s", $post_id, $start_dt ) );
 		
 		if ( ! $exists ) {
 			$wpdb->insert(

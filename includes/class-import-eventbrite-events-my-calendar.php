@@ -165,8 +165,9 @@ class Import_Eventbrite_Events_My_Calendar {
 			$event_category = 1;
 			if ( ! empty( $iee_cats ) ) {
 				$event_cat      = $iee_cats[0];
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
-				$temp_event_cat = $wpdb->get_var( 'SELECT `category_id` FROM ' . my_calendar_categories_table() . ' WHERE `category_term` = ' . (int) $event_cat . ' LIMIT 1' );
+				$cat_table      = my_calendar_categories_table();
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$temp_event_cat = $wpdb->get_var( $wpdb->prepare( "SELECT `category_id` FROM `{$cat_table}` WHERE `category_term` = %d LIMIT 1", (int) $event_cat ) );
 				if ( $temp_event_cat > 0 && is_numeric( $temp_event_cat ) && ! empty( $temp_event_cat ) ) {
 					$event_category = $temp_event_cat;
 				}
@@ -233,8 +234,9 @@ class Import_Eventbrite_Events_My_Calendar {
 					'%s',
 				);
 
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
-				$location_id = $wpdb->get_var( 'SELECT `location_id` FROM ' . my_calendar_locations_table() . " WHERE `location_label` = '" . esc_sql( $event_label ) . "'" );
+				$loc_table   = my_calendar_locations_table();
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$location_id = $wpdb->get_var( $wpdb->prepare( "SELECT `location_id` FROM `{$loc_table}` WHERE `location_label` = %s", $event_label ) );
 				if ( $location_id > 0 && is_numeric( $location_id ) && ! empty( $location_id ) ) {
 
 					$where            = array( 'location_id' => (int) $location_id );
@@ -365,8 +367,9 @@ class Import_Eventbrite_Events_My_Calendar {
 					'occur_group_id' => 0,
 				);
 
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
-				$occur_id     = $wpdb->get_var( 'SELECT `occur_id` FROM ' . my_calendar_event_table() . ' WHERE `occur_event_id`=' . absint( $db_event_id ) );
+				$ev_table     = my_calendar_event_table();
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$occur_id     = $wpdb->get_var( $wpdb->prepare( "SELECT `occur_id` FROM `{$ev_table}` WHERE `occur_event_id` = %d", absint( $db_event_id ) ) );
 				$occur_format = array( '%d', '%s', '%s', '%d' );
 				if ( $occur_id > 0 && is_numeric( $occur_id ) && ! empty( $occur_id ) ) {
 

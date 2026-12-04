@@ -129,15 +129,19 @@ if($time_format == '12hours' ){
 		?>
 		<div class="organizer">
 			<div class="titlemain"><?php esc_html_e( 'Organizer', 'import-eventbrite-events' ); ?></div>
-			<p><?php echo esc_attr( $org_name ); ?></p>
+			<p><?php echo esc_html( $org_name ); ?></p>
 			</div>
-			<?php if ( $org_email != '' ) { ?>
+			<?php
+			$safe_email = sanitize_email( $org_email );
+			if ( ! empty( $safe_email ) ) {
+				$obfuscated_email = antispambot( $safe_email );
+				?>
 				<strong><?php esc_html_e( 'Email', 'import-eventbrite-events' ); ?>:</strong>
-				<a href="<?php echo 'mailto:' . esc_attr( $org_email ); ?>"><?php echo esc_attr( $org_email ); ?></a>
+				<a href="<?php echo esc_url( 'mailto:' . $obfuscated_email ); ?>"><?php echo esc_html( $obfuscated_email ); ?></a>
 			<?php } ?>
 			<?php if ( $org_phone != '' ) { ?>
 				<strong><?php esc_html_e( 'Phone', 'import-eventbrite-events' ); ?>:</strong>
-				<a href="<?php echo 'tel:' . esc_attr( $org_phone ); ?>"><?php echo esc_attr( $org_phone ); ?></a>
+				<a href="<?php echo esc_url( 'tel:' . preg_replace( '/[^0-9+\-\(\)\s]/', '', $org_phone ) ); ?>"><?php echo esc_html( $org_phone ); ?></a>
 			<?php } ?>
 			<?php if ( $website != '' ) { ?>
 				<strong style="display: block;">
@@ -214,16 +218,19 @@ if ( ! empty( $venue_address ) || ( ! empty( $venue['lat'] ) && ! empty( $venue[
 			}
 			$query = http_build_query($params);
 			if( empty( $map_api_key ) ){
-				$full_address = str_replace( ' ', '%20', $venue_address ) .','. $venue['city'] .','. $venue['state'] .','. $venue['country'].'+(' . str_replace( ' ', '%20', $venue_name ) . ')';	
+				$raw_address = implode( ',', array_filter( array( $venue_address, $venue['city'], $venue['state'], $venue['country'] ) ) );
+				if ( '' !== $venue_name ) {
+					$raw_address .= ' (' . $venue_name . ')';
+				}
 				?>
 				<div class="map">
-					<iframe src="https://maps.google.com/maps?q=<?php echo esc_attr( $full_address ); ?>&hl=es;z=14&output=embed" width="100%" height="350" frameborder="0" style="border:0; margin:0;" allowfullscreen></iframe>
+					<iframe src="<?php echo esc_url( 'https://maps.google.com/maps?q=' . rawurlencode( $raw_address ) . '&hl=es;z=14&output=embed' ); ?>" width="100%" height="350" frameborder="0" style="border:0; margin:0;" allowfullscreen></iframe>
 				</div>
 				<?php
 			}else{ 
 				?>
 				<div class="map">
-					<iframe src="https://www.google.com/maps/embed/v1/place?key=<?php echo esc_attr( $map_api_key ); ?>&<?php echo esc_attr( $query ); ?>" width="100%" height="350" frameborder="0" style="border:0; margin:0;" allowfullscreen></iframe>
+					<iframe src="<?php echo esc_url( 'https://www.google.com/maps/embed/v1/place?key=' . rawurlencode( $map_api_key ) . '&' . $query ); ?>" width="100%" height="350" frameborder="0" style="border:0; margin:0;" allowfullscreen></iframe>
 				</div>
 				<?php
 			}
@@ -284,7 +291,7 @@ if( !empty( $series_id ) ){
 								</div>
 							</div>
 							<div class="iee-multiple-date-container">
-								<a href="<?php echo esc_url($website); ?>" target="_blank" class="iee-multidate-button"><?php esc_html_e( 'Tickets', 'import-eventbrite-events' ); ?></a>
+								<a href="<?php echo esc_url($website); ?>" target="_blank" rel="noopener noreferrer" class="iee-multidate-button"><?php esc_html_e( 'Tickets', 'import-eventbrite-events' ); ?></a>
 							</div>
 						</li>
 					<?php 

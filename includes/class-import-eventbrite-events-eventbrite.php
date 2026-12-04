@@ -46,15 +46,15 @@ class Import_Eventbrite_Events_Eventbrite {
 			return;
 		}
 
-		$eventbrite_api_url  = 'https://www.eventbriteapi.com/v3/events/' . $eventbrite_id . '/?expand=venue,ticket_availability,organizer,organizer.logo,category&token=' . $this->oauth_token;
-		$eventbrite_response = wp_remote_get( $eventbrite_api_url, array( 'headers' => array( 'Content-Type' => 'application/json' ) ) );
+		$eventbrite_api_url  = 'https://www.eventbriteapi.com/v3/events/' . rawurlencode( (string) $eventbrite_id ) . '/?expand=venue,ticket_availability,organizer,organizer.logo,category&token=' . rawurlencode( (string) $this->oauth_token );
+		$eventbrite_response = wp_safe_remote_get( $eventbrite_api_url, array( 'headers' => array( 'Content-Type' => 'application/json' ), 'timeout' => 20 ) );
 
 		if ( is_wp_error( $eventbrite_response ) ) {
 			$iee_errors[] = __( 'Something went wrong, please try again.', 'import-eventbrite-events' );
 			return;
 		}
 
-		$eventbrite_event = json_decode( $eventbrite_response['body'], true );
+		$eventbrite_event = json_decode( wp_remote_retrieve_body( $eventbrite_response ), true );
 		if ( is_array( $eventbrite_event ) && ! isset( $eventbrite_event['error'] ) ) {
 
 			$series_id = isset( $eventbrite_event['series_id'] ) ? $eventbrite_event['series_id'] : ''; 
@@ -94,9 +94,9 @@ class Import_Eventbrite_Events_Eventbrite {
 		}
 
 		$description = '';
-		$eventbrite_desc_url  = 'https://www.eventbriteapi.com/v3/events/' . $eventbrite_id . '/description/?token=' . $this->oauth_token;
-		$eventbrite_response = wp_remote_get( $eventbrite_desc_url, array( 'headers' => array( 'Content-Type' => 'application/json' ) ) );
-		if ( !is_wp_error( $eventbrite_response ) ) {
+		$eventbrite_desc_url  = 'https://www.eventbriteapi.com/v3/events/' . rawurlencode( (string) $eventbrite_id ) . '/description/?token=' . rawurlencode( (string) $this->oauth_token );
+		$eventbrite_response = wp_safe_remote_get( $eventbrite_desc_url, array( 'headers' => array( 'Content-Type' => 'application/json' ), 'timeout' => 20 ) );
+		if ( ! is_wp_error( $eventbrite_response ) && 200 === wp_remote_retrieve_response_code( $eventbrite_response ) ) {
 			$event_desc = json_decode( wp_remote_retrieve_body($eventbrite_response) );
 			$description = isset( $event_desc->description ) ? $event_desc->description : '';
 			
@@ -190,10 +190,10 @@ class Import_Eventbrite_Events_Eventbrite {
 			$is_sold_out = 'yes';
 		} elseif ( ! empty( $this->oauth_token ) ) {
 			// Check ticket classes API if ticket_availability is not conclusive
-			$tickets_api_url  = 'https://www.eventbriteapi.com/v3/events/' . $eventbrite_event['id'] . '/ticket_classes/?token=' . $this->oauth_token;
-			$tickets_response = wp_remote_get( $tickets_api_url, array( 'headers' => array( 'Content-Type' => 'application/json' ) ) );
-			if ( ! is_wp_error( $tickets_response ) ) {
-				$tickets_data = json_decode( $tickets_response['body'], true );
+			$tickets_api_url  = 'https://www.eventbriteapi.com/v3/events/' . rawurlencode( (string) $eventbrite_event['id'] ) . '/ticket_classes/?token=' . rawurlencode( (string) $this->oauth_token );
+			$tickets_response = wp_safe_remote_get( $tickets_api_url, array( 'headers' => array( 'Content-Type' => 'application/json' ), 'timeout' => 20 ) );
+			if ( ! is_wp_error( $tickets_response ) && 200 === wp_remote_retrieve_response_code( $tickets_response ) ) {
+				$tickets_data = json_decode( wp_remote_retrieve_body( $tickets_response ), true );
 				if ( isset( $tickets_data['ticket_classes'] ) && is_array( $tickets_data['ticket_classes'] ) ) {
 					$all_sold_out = true;
 					$tc_has_tickets = false;
@@ -385,8 +385,8 @@ class Import_Eventbrite_Events_Eventbrite {
 			return;
 		}
 
-		$get_oraganizer = wp_remote_get(
-			'https://www.eventbriteapi.com/v3/organizers/' . $organizer_id . '/?token=' . $this->oauth_token,
+		$get_oraganizer = wp_safe_remote_get(
+			'https://www.eventbriteapi.com/v3/organizers/' . rawurlencode( (string) $organizer_id ) . '/?token=' . rawurlencode( (string) $this->oauth_token ),
 			array(
 				'headers' => array(
 					'Content-Type' => 'application/json'
@@ -395,8 +395,8 @@ class Import_Eventbrite_Events_Eventbrite {
 			)
 		);
 
-		if ( ! is_wp_error( $get_oraganizer ) ) {
-			$oraganizer = json_decode( $get_oraganizer['body'], true );
+		if ( ! is_wp_error( $get_oraganizer ) && 200 === wp_remote_retrieve_response_code( $get_oraganizer ) ) {
+			$oraganizer = json_decode( wp_remote_retrieve_body( $get_oraganizer ), true );
 			if ( is_array( $oraganizer ) && ! isset( $oraganizer['errors'] ) ) {
 				if ( ! empty( $oraganizer ) && array_key_exists( 'id', $oraganizer ) ) {
 
@@ -410,16 +410,16 @@ class Import_Eventbrite_Events_Eventbrite {
 
 	public function get_iee_collections( $event_id ){
 
-		$eventbrite_api_url  = 'https://www.eventbriteapi.com/v3/events/' . $event_id . '/collections/public/?expand=image' . '&token=' . $this->oauth_token;
-		$ec_response         = wp_remote_get( $eventbrite_api_url, array( 'headers' => array( 'Content-Type' => 'application/json' ) ) );
+		$eventbrite_api_url  = 'https://www.eventbriteapi.com/v3/events/' . rawurlencode( (string) $event_id ) . '/collections/public/?expand=image&token=' . rawurlencode( (string) $this->oauth_token );
+		$ec_response         = wp_safe_remote_get( $eventbrite_api_url, array( 'headers' => array( 'Content-Type' => 'application/json' ), 'timeout' => 20 ) );
 
-		if ( is_wp_error( $ec_response ) ) {
+		if ( is_wp_error( $ec_response ) || 200 !== wp_remote_retrieve_response_code( $ec_response ) ) {
 			$iee_errors[] = __( 'Something went wrong, please try again.', 'import-eventbrite-events' );
 			return;
 		}
 
 		
-		$eventbrite_collections = json_decode( $ec_response['body'], true );
+		$eventbrite_collections = json_decode( wp_remote_retrieve_body( $ec_response ), true );
 		$e_collections = isset( $eventbrite_collections['collections'] ) ? $eventbrite_collections['collections'] : '';
 		return $e_collections;
 	}
@@ -447,14 +447,14 @@ class Import_Eventbrite_Events_Eventbrite {
 			return $structured_data;
 		}
 
-		$eventbrite_api_url  = 'https://www.eventbriteapi.com/v3/events/' . $event_id . '/structured_content/?token=' . $this->oauth_token;
-		$response            = wp_remote_get( $eventbrite_api_url, array( 'headers' => array( 'Content-Type' => 'application/json' ) ) );
+		$eventbrite_api_url  = 'https://www.eventbriteapi.com/v3/events/' . rawurlencode( (string) $event_id ) . '/structured_content/?token=' . rawurlencode( (string) $this->oauth_token );
+		$response            = wp_safe_remote_get( $eventbrite_api_url, array( 'headers' => array( 'Content-Type' => 'application/json' ), 'timeout' => 20 ) );
 
-		if ( is_wp_error( $response ) ) {
+		if ( is_wp_error( $response ) || 200 !== wp_remote_retrieve_response_code( $response ) ) {
 			return $structured_data;
 		}
 
-		$body = json_decode( $response['body'], true );
+		$body = json_decode( wp_remote_retrieve_body( $response ), true );
 
 		if ( empty( $body ) || ! is_array( $body ) ) {
 			return $structured_data;

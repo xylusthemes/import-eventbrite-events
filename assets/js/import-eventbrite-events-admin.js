@@ -80,6 +80,7 @@
 
 	    	var data = {
 	            'action': 'iee_render_terms_by_plugin',
+	            'nonce': ( typeof iee_admin_ajax !== 'undefined' && iee_admin_ajax.nonce ) ? iee_admin_ajax.nonce : '',
 	            'event_plugin': event_plugin,
 	            'taxo_cats': taxo_cats,
 	            'taxo_tags': taxo_tags

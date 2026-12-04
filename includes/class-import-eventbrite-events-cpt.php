@@ -595,8 +595,8 @@ class Import_Eventbrite_Events_Cpt {
 			return $post_id;
 		}
 
-		// can't save if auto save
-		if ( defined( 'DOING_AUTOSAVE' ) && DOING_AUTOSAVE ) {
+		// can't save if auto save or revision
+		if ( ( defined( 'DOING_AUTOSAVE' ) && DOING_AUTOSAVE ) || wp_is_post_revision( $post_id ) ) {
 			return $post_id;
 		}
 
@@ -606,14 +606,32 @@ class Import_Eventbrite_Events_Cpt {
 		}
 
 		// Event Date & time Details
+		$allowed_hours     = array();
+		for ( $h = 0; $h <= 23; $h++ ) {
+			$allowed_hours[] = sprintf( '%02d', $h );
+			$allowed_hours[] = (string) $h;
+		}
+		$allowed_minutes   = array();
+		for ( $m = 0; $m <= 59; $m++ ) {
+			$allowed_minutes[] = sprintf( '%02d', $m );
+			$allowed_minutes[] = (string) $m;
+		}
+		$allowed_meridians = array( 'am', 'pm' );
+
 		$event_start_date     = isset( $_POST['event_start_date'] ) ? sanitize_text_field( wp_unslash( $_POST['event_start_date'] ) ) : '';
 		$event_end_date       = isset( $_POST['event_end_date'] ) ? sanitize_text_field( wp_unslash( $_POST['event_end_date'] ) ) : '';
-		$event_start_hour     = isset( $_POST['event_start_hour'] ) ? sanitize_text_field( wp_unslash( $_POST['event_start_hour'] ) ) : '';
-		$event_start_minute   = isset( $_POST['event_start_minute'] ) ? sanitize_text_field( wp_unslash( $_POST['event_start_minute'] ) ) : '';
-		$event_start_meridian = isset( $_POST['event_start_meridian'] ) ? sanitize_text_field( wp_unslash( $_POST['event_start_meridian'] ) ) : '';
-		$event_end_hour       = isset( $_POST['event_end_hour'] ) ? sanitize_text_field( wp_unslash( $_POST['event_end_hour'] ) ) : '';
-		$event_end_minute     = isset( $_POST['event_end_minute'] ) ? sanitize_text_field( wp_unslash( $_POST['event_end_minute'] ) ) : '';
-		$event_end_meridian   = isset( $_POST['event_end_meridian'] ) ? sanitize_text_field( wp_unslash( $_POST['event_end_meridian'] ) ) : '';
+		$raw_start_hour       = isset( $_POST['event_start_hour'] ) ? sanitize_text_field( wp_unslash( $_POST['event_start_hour'] ) ) : '';
+		$event_start_hour     = in_array( $raw_start_hour, $allowed_hours, true ) ? $raw_start_hour : '12';
+		$raw_start_minute     = isset( $_POST['event_start_minute'] ) ? sanitize_text_field( wp_unslash( $_POST['event_start_minute'] ) ) : '';
+		$event_start_minute   = in_array( $raw_start_minute, $allowed_minutes, true ) ? $raw_start_minute : '00';
+		$raw_start_meridian   = isset( $_POST['event_start_meridian'] ) ? strtolower( sanitize_text_field( wp_unslash( $_POST['event_start_meridian'] ) ) ) : '';
+		$event_start_meridian = in_array( $raw_start_meridian, $allowed_meridians, true ) ? $raw_start_meridian : 'am';
+		$raw_end_hour         = isset( $_POST['event_end_hour'] ) ? sanitize_text_field( wp_unslash( $_POST['event_end_hour'] ) ) : '';
+		$event_end_hour       = in_array( $raw_end_hour, $allowed_hours, true ) ? $raw_end_hour : '12';
+		$raw_end_minute       = isset( $_POST['event_end_minute'] ) ? sanitize_text_field( wp_unslash( $_POST['event_end_minute'] ) ) : '';
+		$event_end_minute     = in_array( $raw_end_minute, $allowed_minutes, true ) ? $raw_end_minute : '00';
+		$raw_end_meridian     = isset( $_POST['event_end_meridian'] ) ? strtolower( sanitize_text_field( wp_unslash( $_POST['event_end_meridian'] ) ) ) : '';
+		$event_end_meridian   = in_array( $raw_end_meridian, $allowed_meridians, true ) ? $raw_end_meridian : 'am';
 
 		$start_time = $event_start_date . ' ' . $event_start_hour . ':' . $event_start_minute . ' ' . $event_start_meridian;
 		$end_time   = $event_end_date . ' ' . $event_end_hour . ':' . $event_end_minute . ' ' . $event_end_meridian;
@@ -627,18 +645,20 @@ class Import_Eventbrite_Events_Cpt {
 		$venue_state   = isset( $_POST['venue_state'] ) ? sanitize_text_field( wp_unslash( $_POST['venue_state'] ) ) : '';
 		$venue_country = isset( $_POST['venue_country'] ) ? sanitize_text_field( wp_unslash( $_POST['venue_country'] ) ) : '';
 		$venue_zipcode = isset( $_POST['venue_zipcode'] ) ? sanitize_text_field( wp_unslash( $_POST['venue_zipcode'] ) ) : '';
-		$venue_lat     = isset( $_POST['venue_lat'] ) ? sanitize_text_field( wp_unslash( $_POST['venue_lat'] ) ) : '';
-		$venue_lon     = isset( $_POST['venue_lon'] ) ? sanitize_text_field( wp_unslash( $_POST['venue_lon'] ) ) : '';
-		$venue_url     = isset( $_POST['venue_url'] ) ? esc_url( wp_unslash( $_POST['venue_url'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$raw_lat       = isset( $_POST['venue_lat'] ) ? sanitize_text_field( wp_unslash( $_POST['venue_lat'] ) ) : '';
+		$venue_lat     = ( '' !== $raw_lat && is_numeric( $raw_lat ) ) ? (string) $raw_lat : '';
+		$raw_lon       = isset( $_POST['venue_lon'] ) ? sanitize_text_field( wp_unslash( $_POST['venue_lon'] ) ) : '';
+		$venue_lon     = ( '' !== $raw_lon && is_numeric( $raw_lon ) ) ? (string) $raw_lon : '';
+		$venue_url     = isset( $_POST['venue_url'] ) ? esc_url_raw( wp_unslash( $_POST['venue_url'] ) ) : '';
 
 		// Oraganizer Deatails
 		$organizer_name  = isset( $_POST['organizer_name'] ) ? sanitize_text_field( wp_unslash( $_POST['organizer_name'] ) ) : '';
-		$organizer_email = isset( $_POST['organizer_email'] ) ? sanitize_text_field( wp_unslash( $_POST['organizer_email'] ) ) : '';
+		$organizer_email = isset( $_POST['organizer_email'] ) ? sanitize_email( wp_unslash( $_POST['organizer_email'] ) ) : '';
 		$organizer_phone = isset( $_POST['organizer_phone'] ) ? sanitize_text_field( wp_unslash( $_POST['organizer_phone'] ) ) : '';
-		$organizer_url   = isset( $_POST['organizer_url'] ) ? esc_url( wp_unslash(  $_POST['organizer_url'] ) ) : '';  // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$organizer_url   = isset( $_POST['organizer_url'] ) ? esc_url_raw( wp_unslash( $_POST['organizer_url'] ) ) : '';
 		
 		// Event Source Link
-		$event_source_link   = isset( $_POST['event_source_link'] ) ?  esc_url( wp_unslash( $_POST['event_source_link'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$event_source_link   = isset( $_POST['event_source_link'] ) ? esc_url_raw( wp_unslash( $_POST['event_source_link'] ) ) : '';
 
 		// Save Event Data
 		// Date & Time
@@ -848,13 +868,18 @@ class Import_Eventbrite_Events_Cpt {
 
 		$atts = (array) $atts;
 		/* integers */
-		$atts['paged']          = isset($atts['paged']) ? absint($atts['paged']) : 1;
-		$atts['posts_per_page'] = isset($atts['posts_per_page']) ? absint($atts['posts_per_page']) : '';
-		$atts['col']            = isset($atts['col']) ? absint($atts['col']) : '2';
+		$max_per_page           = max( 1, (int) apply_filters( 'iee_max_posts_per_page', 100 ) );
+		$atts['paged']          = isset( $atts['paged'] ) ? min( 1000, max( 1, absint( $atts['paged'] ) ) ) : 1;
+		$atts['posts_per_page'] = ( isset( $atts['posts_per_page'] ) && '' !== $atts['posts_per_page'] ) ? min( $max_per_page, max( 1, absint( $atts['posts_per_page'] ) ) ) : '';
+		$atts['col']            = isset( $atts['col'] ) ? min( 6, max( 1, absint( $atts['col'] ) ) ) : 2;
 
 		/* yes/no flags */
-		$atts['ajaxpagi']    = (isset($atts['ajaxpagi']) && $atts['ajaxpagi'] === 'yes') ? 'yes' : 'no';
-		$atts['past_events'] = (isset($atts['past_events']) && ($atts['past_events'] === 'yes' || $atts['past_events'] === true)) ? 'yes' : '';
+		$atts['ajaxpagi']    = ( isset( $atts['ajaxpagi'] ) && $atts['ajaxpagi'] === 'yes' ) ? 'yes' : 'no';
+		$atts['past_events'] = ( isset( $atts['past_events'] ) && ( $atts['past_events'] === 'yes' || $atts['past_events'] === true ) ) ? 'yes' : '';
+
+		if ( 'yes' === $atts['ajaxpagi'] && ! wp_doing_ajax() ) {
+			wp_enqueue_script( 'iee-ajax-pagi' );
+		}
 		
 		/* custom filters */
 		$atts['display_sold_out'] = (isset($atts['display_sold_out']) && in_array(strtolower($atts['display_sold_out']), array('yes', 'no'))) ? strtolower($atts['display_sold_out']) : '';

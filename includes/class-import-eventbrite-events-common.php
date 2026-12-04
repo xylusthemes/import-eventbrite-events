@@ -49,6 +49,8 @@ class Import_Eventbrite_Events_Common {
 	public function convert_description( $post_description ) {
 		global $iee_events;
 
+		$post_description = wp_kses_post( (string) $post_description );
+
 		if ( ! function_exists( 'is_plugin_active' ) ) {
 			require_once ABSPATH . 'wp-admin/includes/plugin.php';
 		}
@@ -66,6 +68,9 @@ class Import_Eventbrite_Events_Common {
 	 * @since 1.8.2
 	 */
 	public function migrate_existing_cron_args() {
+		if ( ! is_admin() || wp_doing_ajax() || ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
 		if ( get_option( 'iee_cron_args_migrated_v2' ) ) {
 			return;
 		}
@@ -173,6 +178,9 @@ class Import_Eventbrite_Events_Common {
 	 * @return void
 	 */
 	public function iee_set_default_options() {
+		if ( ! is_admin() || wp_doing_ajax() || ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
 		$saved_options = get_option( IEE_OPTIONS );
 
 		if ( ! is_array( $saved_options ) ) {
@@ -191,6 +199,9 @@ class Import_Eventbrite_Events_Common {
 	 * Redirect after activate the plugin.
 	 */
 	public function iee_redirect_after_activation() {
+		if ( ! is_admin() || wp_doing_ajax() || ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
 		if ( get_option( 'iee_plugin_activated' ) ) {
 			delete_option( 'iee_plugin_activated' );
 			wp_safe_redirect( admin_url( 'admin.php?page=eventbrite_event&tab=iee_setup_wizard' ) );
@@ -206,32 +217,40 @@ class Import_Eventbrite_Events_Common {
 	 */
 	public function iee_render_terms_by_plugin() {
 		global $iee_events;
-		$event_plugin   = !empty( esc_attr( sanitize_text_field( wp_unslash( $_REQUEST['event_plugin'] ) ) ) ) ? esc_attr( sanitize_text_field( wp_unslash( $_REQUEST['event_plugin'] ) ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$event_taxonomy = '';
-		$taxo_cats      = $taxo_tags = array();
-		if ( isset( $_REQUEST['taxo_cats'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			$taxo_cats = explode( ',', wp_unslash ( $_REQUEST['taxo_cats'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => 'Unauthorized' ), 403 );
 		}
-		if ( isset( $_REQUEST['taxo_tags'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			$taxo_tags = explode( ',', wp_unslash ( $_REQUEST['taxo_tags'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		check_ajax_referer( 'iee_admin_ajax_nonce', 'nonce' );
+
+		$event_plugin   = isset( $_REQUEST['event_plugin'] ) ? sanitize_key( wp_unslash( $_REQUEST['event_plugin'] ) ) : '';
+		$active_plugins = $this->get_active_supported_event_plugins();
+		$event_taxonomy = '';
+		$taxo_cats      = array();
+		$taxo_tags      = array();
+		if ( isset( $_REQUEST['taxo_cats'] ) ) {
+			$taxo_cats = array_map( 'absint', explode( ',', sanitize_text_field( wp_unslash( $_REQUEST['taxo_cats'] ) ) ) );
+		}
+		if ( isset( $_REQUEST['taxo_tags'] ) ) {
+			$taxo_tags = array_map( 'absint', explode( ',', sanitize_text_field( wp_unslash( $_REQUEST['taxo_tags'] ) ) ) );
 		}
 
-		if ( ! empty( $event_plugin ) ) {
+		if ( ! empty( $event_plugin ) && array_key_exists( $event_plugin, $active_plugins ) && isset( $iee_events->$event_plugin ) && method_exists( $iee_events->$event_plugin, 'get_taxonomy' ) ) {
 			$event_taxonomy = $iee_events->$event_plugin->get_taxonomy();
 		}
 
 		$terms = array();
-		if ( $event_taxonomy != '' ) {
+		if ( '' !== $event_taxonomy ) {
 			if ( taxonomy_exists( $event_taxonomy ) ) {
 				$terms = get_terms( array( 'taxonomy'   => $event_taxonomy, 'hide_empty' => false, ) );
 			}
 		}
-		if ( ! empty( $terms ) ) {
+		if ( ! empty( $terms ) && ! is_wp_error( $terms ) ) {
 		?>
 			<select name="event_cats[]" multiple="multiple">
 				<?php foreach ( $terms as $term ) { ?>
-					<option value="<?php echo esc_attr( $term->term_id ); ?>" <?php if ( in_array( $term->term_id, $taxo_cats ) ) { echo 'selected="selected"'; } ?> >
-						<?php echo esc_attr( $term->name ); ?>                                	
+					<option value="<?php echo esc_attr( $term->term_id ); ?>" <?php if ( in_array( (int) $term->term_id, $taxo_cats, true ) ) { echo 'selected="selected"'; } ?> >
+						<?php echo esc_html( $term->name ); ?>
 					</option>
 				<?php } ?> 
 			</select>
@@ -366,6 +385,10 @@ class Import_Eventbrite_Events_Common {
 			$image_url = 'https:' . $image_url;
 		}
 
+		if ( preg_match( '#^[a-z][a-z0-9+\-.]*://#i', $image_url ) && ! preg_match( '#^https?://#i', $image_url ) ) {
+			return '';
+		}
+
 		if ( ! preg_match( '#^https?://#i', $image_url ) ) {
 			$image_url = ltrim( $image_url, '/' );
 			if ( 0 === strpos( $image_url, 'img.evbuc.com/' ) || 0 === strpos( $image_url, 'cdn.evbuc.com/' ) ) {
@@ -396,7 +419,8 @@ class Import_Eventbrite_Events_Common {
 		}
 
 		$image_url = $this->iee_normalize_event_image_url( $image_url );
-		if ( empty( $image_url ) ) {
+		$image_url = esc_url_raw( $image_url );
+		if ( empty( $image_url ) || ! wp_http_validate_url( $image_url ) ) {
 			return;
 		}
 
@@ -792,6 +816,9 @@ class Import_Eventbrite_Events_Common {
 	 * @return void
 	 */
 	public function iee_check_for_minimum_pro_version() {
+		if ( ! is_admin() || wp_doing_ajax() || ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
 		if ( defined( 'IEEPRO_VERSION' ) ) {
 			if ( version_compare( IEEPRO_VERSION, IEE_MIN_PRO_VERSION, '<' ) ) {
 				global $iee_warnings;
@@ -896,6 +923,89 @@ class Import_Eventbrite_Events_Common {
 	}
 
 	/**
+	 * Sanitize centralized event data array before storing.
+	 *
+	 * @param array $centralize_array Centralized event data.
+	 * @return array
+	 */
+	public function sanitize_centralize_array( $centralize_array ) {
+		if ( ! is_array( $centralize_array ) ) {
+			return array();
+		}
+
+		if ( isset( $centralize_array['name'] ) ) {
+			$centralize_array['name'] = sanitize_text_field( (string) $centralize_array['name'] );
+		}
+		if ( isset( $centralize_array['description'] ) ) {
+			$centralize_array['description'] = wp_kses_post( (string) $centralize_array['description'] );
+		}
+		if ( isset( $centralize_array['url'] ) ) {
+			$centralize_array['url'] = esc_url_raw( (string) $centralize_array['url'] );
+		}
+		if ( isset( $centralize_array['image_url'] ) ) {
+			$centralize_array['image_url'] = esc_url_raw( (string) $centralize_array['image_url'] );
+		}
+		if ( isset( $centralize_array['video_url'] ) ) {
+			$centralize_array['video_url'] = esc_url_raw( (string) $centralize_array['video_url'] );
+		}
+		if ( isset( $centralize_array['gallery'] ) && is_array( $centralize_array['gallery'] ) ) {
+			$centralize_array['gallery'] = array_values( array_filter( array_map( 'esc_url_raw', $centralize_array['gallery'] ) ) );
+		}
+		if ( isset( $centralize_array['faqs'] ) && is_array( $centralize_array['faqs'] ) ) {
+			foreach ( $centralize_array['faqs'] as $idx => $faq ) {
+				if ( is_array( $faq ) ) {
+					if ( isset( $faq['question'] ) ) {
+						$centralize_array['faqs'][ $idx ]['question'] = sanitize_text_field( (string) $faq['question'] );
+					}
+					if ( isset( $faq['answer'] ) ) {
+						$centralize_array['faqs'][ $idx ]['answer'] = wp_kses_post( (string) $faq['answer'] );
+					}
+				}
+			}
+		}
+
+		if ( isset( $centralize_array['organizer'] ) && is_array( $centralize_array['organizer'] ) ) {
+			$org = $centralize_array['organizer'];
+			if ( isset( $org['name'] ) ) {
+				$org['name'] = sanitize_text_field( (string) $org['name'] );
+			}
+			if ( isset( $org['email'] ) ) {
+				$org['email'] = sanitize_email( (string) $org['email'] );
+			}
+			if ( isset( $org['url'] ) ) {
+				$org['url'] = esc_url_raw( (string) $org['url'] );
+			}
+			if ( isset( $org['phone'] ) ) {
+				$org['phone'] = sanitize_text_field( (string) $org['phone'] );
+			}
+			if ( isset( $org['ID'] ) ) {
+				$org['ID'] = sanitize_text_field( (string) $org['ID'] );
+			}
+			$centralize_array['organizer'] = $org;
+		}
+
+		if ( isset( $centralize_array['location'] ) && is_array( $centralize_array['location'] ) ) {
+			$loc = $centralize_array['location'];
+			foreach ( array( 'ID', 'name', 'full_address', 'address_1', 'address_2', 'city', 'state', 'country', 'zip' ) as $text_key ) {
+				if ( isset( $loc[ $text_key ] ) ) {
+					$loc[ $text_key ] = sanitize_text_field( (string) $loc[ $text_key ] );
+				}
+			}
+			if ( isset( $loc['url'] ) ) {
+				$loc['url'] = esc_url_raw( (string) $loc['url'] );
+			}
+			foreach ( array( 'lat', 'long' ) as $coord_key ) {
+				if ( isset( $loc[ $coord_key ] ) ) {
+					$loc[ $coord_key ] = is_numeric( $loc[ $coord_key ] ) ? (string) $loc[ $coord_key ] : '';
+				}
+			}
+			$centralize_array['location'] = $loc;
+		}
+
+		return $centralize_array;
+	}
+
+	/**
 	 * Get Import events into selected destination.
 	 *
 	 * @since  1.0.0
@@ -904,8 +1014,9 @@ class Import_Eventbrite_Events_Common {
 	public function import_events_into( $centralize_array, $event_args ) {
 		global $iee_events;
 		$import_result     = array();
-		$event_import_into = isset( $event_args['import_into'] ) ? $event_args['import_into'] : 'tec';
-		if ( ! empty( $event_import_into ) ) {
+		$centralize_array  = $this->sanitize_centralize_array( $centralize_array );
+		$event_import_into = isset( $event_args['import_into'] ) ? sanitize_key( $event_args['import_into'] ) : 'tec';
+		if ( ! empty( $event_import_into ) && isset( $iee_events->$event_import_into ) && method_exists( $iee_events->$event_import_into, 'import_event' ) ) {
 			$import_result = $iee_events->$event_import_into->import_event( $centralize_array, $event_args );
 		}
 		return $import_result;
@@ -1087,7 +1198,7 @@ class Import_Eventbrite_Events_Common {
 
 		$discount_code          = '';
 		$eventbrite_dc_url      = 'https://www.eventbrite.com/e/api/' . $event_id . '/ticket-information?organizationId=' . $organization_id;
-		$eventbrite_dc_response = wp_remote_get( $eventbrite_dc_url, array( 'headers' => array( 'Content-Type' => 'application/json' ) ) );
+		$eventbrite_dc_response = wp_safe_remote_get( $eventbrite_dc_url, array( 'headers' => array( 'Content-Type' => 'application/json' ), 'timeout' => 20 ) );
 		if ( ! is_wp_error( $eventbrite_dc_response ) && 200 === wp_remote_retrieve_response_code( $eventbrite_dc_response ) ) {
 			$event_d_code  = json_decode( wp_remote_retrieve_body( $eventbrite_dc_response ) );
 			if ( is_object( $event_d_code ) ) {
@@ -1425,32 +1536,33 @@ class Import_Eventbrite_Events_Common {
 	public function handle_listtable_oprations() {
 
 		global $iee_success_msg;
-		if ( isset( $_GET['iee_action'] ) && $_GET['iee_action'] == 'iee_simport_delete' && isset( $_GET['_wpnonce'] ) && wp_verify_nonce( esc_attr( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ) ), 'iee_delete_import_nonce' ) ) {
-			$import_id   = isset( $_GET['import_id'] ) ? esc_attr( sanitize_text_field( wp_unslash( $_GET['import_id'] ) ) ) : '0';
-			$page        = isset( $_GET['page'] ) ? esc_attr( sanitize_text_field( wp_unslash( $_GET['page'] ) ) ) : 'eventbrite_event';
-			$tab         = isset( $_GET['tab'] ) ? esc_attr( sanitize_text_field( wp_unslash( $_GET['tab'] ) ) ) : 'scheduled';
-			$wp_redirect = admin_url( 'admin.php?page=' . $page );		
-			if ( $import_id > 0 ) {
-				$post_type = get_post_type( $import_id );
-				if ( $post_type == 'iee_scheduled_import' ) {
-					wp_clear_scheduled_hook( 'iee_run_scheduled_import', array( (int)$import_id ) );
-					wp_delete_post( $import_id, true );
-					$query_args = array(
-						'iee_msg' => 'import_del',
-						'tab'     => $tab,
-					);
-					wp_safe_redirect( add_query_arg( $query_args, $wp_redirect ) );
-					exit;
-				}
+		if ( ! is_admin() || wp_doing_ajax() || ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+
+		if ( isset( $_GET['iee_action'] ) && $_GET['iee_action'] == 'iee_simport_delete' && isset( $_GET['_wpnonce'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), 'iee_delete_import_nonce' ) ) {
+			$import_id   = isset( $_GET['import_id'] ) ? absint( wp_unslash( $_GET['import_id'] ) ) : 0;
+			$page        = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : 'eventbrite_event';
+			$tab         = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'scheduled';
+			$wp_redirect = admin_url( 'admin.php?page=' . $page );
+			if ( $import_id > 0 && 'iee_scheduled_import' === get_post_type( $import_id ) ) {
+				wp_clear_scheduled_hook( 'iee_run_scheduled_import', array( (int) $import_id ) );
+				wp_delete_post( $import_id, true );
+				$query_args = array(
+					'iee_msg' => 'import_del',
+					'tab'     => $tab,
+				);
+				wp_safe_redirect( add_query_arg( $query_args, $wp_redirect ) );
+				exit;
 			}
 		}
 
-		if ( isset( $_GET['iee_action'] ) && $_GET['iee_action'] == 'iee_history_delete' && isset( $_GET['_wpnonce'] ) && wp_verify_nonce( esc_attr( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ) ), 'iee_delete_history_nonce' ) ) {
-			$history_id  = isset( $_GET['history_id'] ) ? esc_attr( sanitize_text_field( wp_unslash(  $_GET['history_id'] ) ) ) : '0';
-			$page        = isset( $_GET['page'] ) ? esc_attr( sanitize_text_field( wp_unslash( $_GET['page'] ) ) ) : 'eventbrite_event';
-			$tab         = isset( $_GET['tab'] ) ? esc_attr( sanitize_text_field( wp_unslash( $_GET['tab'] ) ) ) : 'history';
+		if ( isset( $_GET['iee_action'] ) && $_GET['iee_action'] == 'iee_history_delete' && isset( $_GET['_wpnonce'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), 'iee_delete_history_nonce' ) ) {
+			$history_id  = isset( $_GET['history_id'] ) ? absint( wp_unslash( $_GET['history_id'] ) ) : 0;
+			$page        = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : 'eventbrite_event';
+			$tab         = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'history';
 			$wp_redirect = admin_url( 'admin.php?page=' . $page );
-			if ( $history_id > 0 ) {
+			if ( $history_id > 0 && 'iee_import_history' === get_post_type( $history_id ) ) {
 				wp_delete_post( $history_id, true );
 				$query_args = array(
 					'iee_msg' => 'history_del',
@@ -1461,13 +1573,13 @@ class Import_Eventbrite_Events_Common {
 			}
 		}
 
-		if ( isset( $_GET['iee_action'] ) && $_GET['iee_action'] == 'iee_run_import' && isset( $_GET['_wpnonce'] ) && wp_verify_nonce( esc_attr( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ) ), 'iee_run_import_nonce' ) ) {
-			$import_id   = isset( $_GET['import_id'] ) ? esc_attr( sanitize_text_field( wp_unslash( $_GET['import_id'] ) ) ) : '0';
-			$page        = isset( $_GET['page'] ) ? esc_attr( sanitize_text_field( wp_unslash( $_GET['page'] ) ) ) : 'eventbrite_event';
-			$tab         = isset( $_GET['tab'] ) ? esc_attr( sanitize_text_field( wp_unslash( $_GET['tab'] ) ) ) : 'scheduled';
-			$paged       = isset( $_GET['paged'] ) ? intval( $_GET['paged'] ) : 0;
+		if ( isset( $_GET['iee_action'] ) && $_GET['iee_action'] == 'iee_run_import' && isset( $_GET['_wpnonce'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), 'iee_run_import_nonce' ) ) {
+			$import_id   = isset( $_GET['import_id'] ) ? absint( wp_unslash( $_GET['import_id'] ) ) : 0;
+			$page        = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : 'eventbrite_event';
+			$tab         = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'scheduled';
+			$paged       = isset( $_GET['paged'] ) ? absint( $_GET['paged'] ) : 0;
 			$wp_redirect = admin_url( 'admin.php?page=' . $page );
-			if ( $import_id > 0 ) {
+			if ( $import_id > 0 && 'iee_scheduled_import' === get_post_type( $import_id ) ) {
 				do_action( 'iee_run_scheduled_import', $import_id );
 				$query_args = array(
 					'iee_msg' => 'import_success',
@@ -1483,15 +1595,17 @@ class Import_Eventbrite_Events_Common {
 
 		$is_bulk_delete = ( ( isset( $_GET['action'] ) && $_GET['action'] == 'delete' ) || ( isset( $_GET['action2'] ) && $_GET['action2'] == 'delete' ) );
 
-		if ( $is_bulk_delete && isset( $_GET['_wpnonce'] ) && wp_verify_nonce( esc_attr( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ) ), 'bulk-iee_scheduled_import' ) ) {
-			$page        = isset( $_GET['page'] ) ? esc_attr( sanitize_text_field( wp_unslash( $_GET['page'] ) ) ) : 'eventbrite_event';
-			$tab         = isset( $_GET['tab'] ) ? esc_attr( sanitize_text_field( wp_unslash( $_GET['tab'] ) ) ) : 'scheduled';
+		if ( $is_bulk_delete && isset( $_GET['_wpnonce'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), 'bulk-iee_scheduled_import' ) ) {
+			$page        = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : 'eventbrite_event';
+			$tab         = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'scheduled';
 			$wp_redirect = admin_url( 'admin.php?page=' . $page );
-			$delete_ids  = isset( $_REQUEST['iee_scheduled_import'] ) ? wp_unslash( $_REQUEST['iee_scheduled_import'] ) : '0'; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			$delete_ids  = isset( $_REQUEST['iee_scheduled_import'] ) && is_array( $_REQUEST['iee_scheduled_import'] ) ? array_map( 'absint', wp_unslash( $_REQUEST['iee_scheduled_import'] ) ) : array();
 			if ( ! empty( $delete_ids ) ) {
 				foreach ( $delete_ids as $delete_id ) {
-					wp_clear_scheduled_hook( 'iee_run_scheduled_import', array( (int)$delete_id ) );
-					wp_delete_post( $delete_id, true );
+					if ( $delete_id > 0 && 'iee_scheduled_import' === get_post_type( $delete_id ) ) {
+						wp_clear_scheduled_hook( 'iee_run_scheduled_import', array( (int) $delete_id ) );
+						wp_delete_post( $delete_id, true );
+					}
 				}
 			}
 			$query_args = array(
@@ -1503,34 +1617,35 @@ class Import_Eventbrite_Events_Common {
 		}
 		
 		// Delete All History Data 
-		if ( isset( $_GET['iee_action'] ) && $_GET['iee_action'] == 'iee_all_history_delete' && isset( $_GET['_wpnonce'] ) && wp_verify_nonce( esc_attr( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ) ), 'iee_delete_all_history_nonce' ) ) {
-			global $wpdb;
-			$page        = isset( $_GET['page'] ) ? esc_attr( sanitize_text_field( wp_unslash( $_GET['page'] ) ) ) : 'eventbrite_event';
-			$tab         = isset( $_GET['tab'] ) ? esc_attr( sanitize_text_field( wp_unslash( $_GET['tab'] ) ) ) : 'history';
+		if ( isset( $_GET['iee_action'] ) && $_GET['iee_action'] == 'iee_all_history_delete' && isset( $_GET['_wpnonce'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), 'iee_delete_all_history_nonce' ) ) {
+			$page        = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : 'eventbrite_event';
+			$tab         = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'history';
 			$wp_redirect = admin_url( 'admin.php?page=' . $page );
 
-			$delete_ids  = get_posts( array( 'numberposts' => -1,'fields' => 'ids', 'post_type' => 'iee_import_history' ) );
-			if ( !empty( $delete_ids ) ) {
+			$delete_ids  = get_posts( array( 'numberposts' => -1, 'fields' => 'ids', 'post_type' => 'iee_import_history' ) );
+			if ( ! empty( $delete_ids ) ) {
 				foreach ( $delete_ids as $delete_id ) {
 					wp_delete_post( $delete_id, true );
 				}
-			}		
+			}
 			$query_args = array(
 				'iee_msg' => 'history_dels',
 				'tab'     => $tab,
-			);			
+			);
 			wp_safe_redirect( add_query_arg( $query_args, $wp_redirect ) );
 			exit;
 		}
 
-		if ( $is_bulk_delete && isset( $_GET['_wpnonce'] ) && wp_verify_nonce( esc_attr( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ) ), 'bulk-iee_import_histories' ) ) {
-			$page        = isset( $_GET['page'] ) ? esc_attr( sanitize_text_field( wp_unslash( $_GET['page'] ) ) ) : 'eventbrite_event';
-			$tab         = isset( $_GET['tab'] ) ? esc_attr( sanitize_text_field( wp_unslash( $_GET['tab'] ) ) ) : 'history';
+		if ( $is_bulk_delete && isset( $_GET['_wpnonce'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), 'bulk-iee_import_histories' ) ) {
+			$page        = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : 'eventbrite_event';
+			$tab         = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'history';
 			$wp_redirect = admin_url( 'admin.php?page=' . $page );
-			$delete_ids  = isset( $_REQUEST['import_history'] ) ? wp_unslash( $_REQUEST['import_history'] ) : '0'; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			$delete_ids  = isset( $_REQUEST['import_history'] ) && is_array( $_REQUEST['import_history'] ) ? array_map( 'absint', wp_unslash( $_REQUEST['import_history'] ) ) : array();
 			if ( ! empty( $delete_ids ) ) {
 				foreach ( $delete_ids as $delete_id ) {
-					wp_delete_post( $delete_id, true );
+					if ( $delete_id > 0 && 'iee_import_history' === get_post_type( $delete_id ) ) {
+						wp_delete_post( $delete_id, true );
+					}
 				}
 			}
 			$query_args = array(
@@ -1550,9 +1665,44 @@ class Import_Eventbrite_Events_Common {
 	public function handle_import_settings_submit() {
 		global $iee_errors, $iee_success_msg, $iee_events;
 		if ( isset( $_POST['iee_action'] ) && $_POST['iee_action'] == 'iee_save_settings' && check_admin_referer( 'iee_setting_form_nonce_action', 'iee_setting_form_nonce' ) ) {
+			if ( ! current_user_can( 'manage_options' ) ) {
+				return;
+			}
+
+			$raw_options = isset( $_POST['eventbrite'] ) && is_array( $_POST['eventbrite'] ) ? wp_unslash( $_POST['eventbrite'] ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			$allowed_keys = apply_filters(
+				'iee_allowed_setting_keys',
+				array_merge(
+					array_keys( iee_default_options() ),
+					array(
+						'default_thumbnail',
+						'delete_settings_on_uninstall',
+						'delete_events_on_uninstall',
+					)
+				)
+			);
 
 			$iee_options = array();
-			$iee_options = isset( $_POST['eventbrite'] ) ? $_POST['eventbrite'] : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			foreach ( $raw_options as $key => $value ) {
+				$key = sanitize_key( $key );
+				if ( ! in_array( $key, $allowed_keys, true ) ) {
+					continue;
+				}
+				if ( 'accent_color' === $key ) {
+					$hex                 = sanitize_hex_color( (string) $value );
+					$iee_options[ $key ] = $hex ? $hex : '#039ED7';
+				} elseif ( 'event_slug' === $key ) {
+					$slug                = sanitize_title( (string) $value );
+					$iee_options[ $key ] = $slug ? $slug : 'eventbrite-event';
+				} elseif ( in_array( $key, array( 'default_thumbnail', 'live_sold_out_duration' ), true ) ) {
+					$iee_options[ $key ] = absint( $value );
+				} elseif ( is_array( $value ) ) {
+					$iee_options[ $key ] = array_map( 'sanitize_text_field', $value );
+				} else {
+					$iee_options[ $key ] = sanitize_text_field( (string) $value );
+				}
+			}
+
 			if( iee_is_pro() ){
 				$eventbrite_event_slug 	 = isset( $iee_options['event_slug'] ) ? $iee_options['event_slug']  : 'eventbrite-event'; 
 				$iee_events->cpt->event_slug = $eventbrite_event_slug;
@@ -1578,6 +1728,8 @@ class Import_Eventbrite_Events_Common {
 				'skip_image_import',
 				'deactive_ieevents',
 				'delete_ieedata',
+				'delete_settings_on_uninstall',
+				'delete_events_on_uninstall',
 				'private_events',
 			);
 
@@ -1610,9 +1762,16 @@ class Import_Eventbrite_Events_Common {
 	public function handle_ap_settings_submit() {
 		global $iee_errors, $iee_success_msg, $iee_events;
 		if ( isset( $_POST['iee_ap_action'] ) && $_POST['iee_ap_action'] == 'iee_ap_save_settings' && check_admin_referer( 'iee_ap_setting_form_nonce_action', 'iee_ap_setting_form_nonce' ) ) {
+			if ( ! current_user_can( 'manage_options' ) ) {
+				return;
+			}
 
+			$raw_ap_options = isset( $_POST['eventbrite_ap'] ) && is_array( $_POST['eventbrite_ap'] ) ? wp_unslash( $_POST['eventbrite_ap'] ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 			$iee_ap_options = array();
-			$iee_ap_options = isset( $_POST['eventbrite_ap'] ) ? $_POST['eventbrite_ap'] : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			foreach ( $raw_ap_options as $key => $value ) {
+				$clean_key = sanitize_key( $key );
+				$iee_ap_options[ $clean_key ] = is_array( $value ) ? array_map( 'sanitize_text_field', $value ) : sanitize_text_field( (string) $value );
+			}
 			$is_update      = update_option( IEE_AP_OPTIONS, $iee_ap_options );
 			if ( $is_update ) {
 				$iee_success_msg[] = __( 'Appearance settings has been saved successfully.', 'import-eventbrite-events' );
@@ -2021,7 +2180,7 @@ class Import_Eventbrite_Events_Common {
 			'https://www.eventbrite.nl/api/v3/destination/events/'
 		);
 
-		$response = wp_remote_get(
+		$response = wp_safe_remote_get(
 			$eventbrite_api_url,
 			array(
 				'headers' => array(
@@ -2260,7 +2419,7 @@ function iee_is_pro() {
  */
 function get_iee_template( $template_name, $args = array(), $template_path = 'import-eventbrite-events', $default_path = '' ) {
 	if ( $args && is_array( $args ) ) {
-		extract( $args );
+		extract( $args, EXTR_SKIP ); // phpcs:ignore WordPress.PHP.DontExtract.extract_extract
 	}
 	include locate_iee_template( $template_name, $template_path, $default_path );
 }
@@ -2440,11 +2599,11 @@ function iee_live_check_sold_out_status( $post_id ) {
 
 	$token = isset( $options['eventbrite_oauth_token'] ) ? $options['eventbrite_oauth_token'] : '';
 	if ( empty( $token ) ) {
-		$api_url = 'https://www.eventbrite.com/api/v3/events/' . $eventbrite_id . '/?expand=ticket_availability';
-		$response = wp_remote_get( $api_url, array( 'headers' => array( 'Content-Type' => 'application/json' ) ) );
+		$api_url = 'https://www.eventbrite.com/api/v3/events/' . rawurlencode( (string) $eventbrite_id ) . '/?expand=ticket_availability';
+		$response = wp_safe_remote_get( $api_url, array( 'headers' => array( 'Content-Type' => 'application/json' ), 'timeout' => 15 ) );
 	} else {
-		$api_url = 'https://www.eventbriteapi.com/v3/events/' . $eventbrite_id . '/?expand=ticket_availability';
-		$response = wp_remote_get( $api_url, array( 'headers' => array( 'Authorization' => 'Bearer ' . $token, 'Content-Type' => 'application/json' ) ) );
+		$api_url = 'https://www.eventbriteapi.com/v3/events/' . rawurlencode( (string) $eventbrite_id ) . '/?expand=ticket_availability';
+		$response = wp_safe_remote_get( $api_url, array( 'headers' => array( 'Authorization' => 'Bearer ' . $token, 'Content-Type' => 'application/json' ), 'timeout' => 15 ) );
 	}
 
 	if ( ! is_wp_error( $response ) ) {
